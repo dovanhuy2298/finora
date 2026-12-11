@@ -1,0 +1,43 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #faf9f5; --card: #fff; --ink: #141413; --mute: #73726c; --line: #e8e6dc; --acc: #c96442;
+  --pos: #4d7c4a; --neg: #b5483a; --warn: #b7791f; --side: #f0eee6;
+  --c1: #c96442; --c2: #6b8e7f; --c3: #d9a05b; --c4: #8a7ba8; --c5: #b5483a; --c6: #a8a29a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #262624; --card: #30302e; --ink: #faf9f5; --mute: #a09f97; --line: #3d3d3a; --acc: #d97757;
+    --pos: #8fbf8a; --neg: #e08a7c; --warn: #e0b45a; --side: #1f1e1d;
+  }
+}
+/* shadcn token aliases: map onto the Finora palette above (single source of truth). */
+:root {
+  --radius: 0.625rem;
+  --background: var(--bg); --foreground: var(--ink);
+  --card-foreground: var(--ink); --popover: var(--card); --popover-foreground: var(--ink);
+  --primary: var(--acc); --primary-foreground: #fff;
+  --secondary: var(--side); --secondary-foreground: var(--ink);
+  --muted: var(--side); --muted-foreground: var(--mute);
+  --accent: var(--side); --accent-foreground: var(--ink);
+  --destructive: var(--neg); --border: var(--line); --input: var(--line); --ring: var(--acc);
+}
+@theme inline {
+  --color-background: var(--background); --color-foreground: var(--foreground);
+  --color-card: var(--card); --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover); --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary); --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary); --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted); --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent); --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive); --color-border: var(--border);
+  --color-input: var(--input); --color-ring: var(--ring);
+  --color-pos: var(--pos); --color-neg: var(--neg); --color-warn: var(--warn);
+  --radius-sm: calc(var(--radius) - 4px); --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius); --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+a { color: inherit; }
+@layer base { * { border-color: var(--border); } }

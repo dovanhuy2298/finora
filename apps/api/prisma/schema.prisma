@@ -1,0 +1,298 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  url      = env("DATABASE_URL")
+  provider = "postgresql"
+}
+
+
+enum AccountKind {
+  CASH
+  BANK
+  EWALLET
+  SECURITIES
+  GOLD
+}
+
+enum CategoryKind {
+  INCOME
+  EXPENSE
+}
+
+enum SystemCategory {
+  INVESTMENT_INCOME
+  BALANCE_ADJUSTMENT
+}
+
+enum AssetClass {
+  STOCK
+  GOLD
+  FOREIGN_CURRENCY
+  SAVINGS
+}
+
+enum HoldingChangeType {
+  BUY
+  SELL
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+}
+
+model Account {
+  id             Int           @id @default(autoincrement())
+  name           String
+  kind           AccountKind
+  openingBalance Decimal       @default(0) @db.Decimal(20, 0)
+  createdAt      DateTime      @default(now())
+  transactions   Transaction[]
+  transfersOut   Transfer[]    @relation("TransferFrom")
+  transfersIn    Transfer[]    @relation("TransferTo")
+  holdingChanges HoldingChange[] @relation("HoldingAccount")
+  cashChanges    HoldingChange[] @relation("CashAccount")
+}
+
+model Category {
+  id           Int             @id @default(autoincrement())
+  name         String
+  kind         CategoryKind
+  system       SystemCategory? @unique
+  archived     Boolean         @default(false)
+  transactions Transaction[]
+  budgets      Budget[]
+
+  @@unique([kind, name])
+}
+
+model Transaction {
+  id         Int             @id @default(autoincrement())
+  accountId  Int
+  account    Account         @relation(fields: [accountId], references: [id])
+  categoryId Int
+  category   Category        @relation(fields: [categoryId], references: [id])
+  type       TransactionType
+  amount     Decimal         @db.Decimal(20, 0)
+  date       DateTime        @db.Date
+  note       String?
+  sourceAccountId Int?
+  sourceAsset     String?
+  createdAt  DateTime        @default(now())
+
+  @@index([accountId])
+  @@index([categoryId])
+  @@index([date])
+}
+
+model Transfer {
+  id            Int      @id @default(autoincrement())
+  fromAccountId Int
+  fromAccount   Account  @relation("TransferFrom", fields: [fromAccountId], references: [id])
+  toAccountId   Int
+  toAccount     Account  @relation("TransferTo", fields: [toAccountId], references: [id])
+  amount        Decimal  @db.Decimal(20, 0)
+  date          DateTime @db.Date
+  note          String?
+  createdAt     DateTime @default(now())
+}
+
+// Import: a proposal the user reviews before anything reaches the Ledger.
+// No relations to Ledger models on purpose; rows reach the Ledger only through LedgerService.
+model Import {
+  id        Int         @id @default(autoincrement())
+  accountId Int
+  kind      String // csv | xlsx | pdf | image
+  filename  String
+  status    String // needs_mapping | review | confirmed
+  // Parsed cells of a tabular source (never a password). Null for image imports.
+  table     Json?
+  proposedMapping Json?
+  // Rows dropped by the output check (amount, date or row cap); shown in the preview.
+  droppedRows Int @default(0)
+  createdAt DateTime    @default(now())
+  rows      ImportRow[]
+}
+
+model ImportRow {
+  id         Int      @id @default(autoincrement())
+  importId   Int
+  import     Import   @relation(fields: [importId], references: [id], onDelete: Cascade)
+  position   Int
+  date       DateTime @db.Date
+  type       String // INCOME | EXPENSE
+  amount     Decimal  @db.Decimal(20, 0)
+  note       String?
+  categoryId Int?
+  skip       Boolean  @default(false)
+
+  @@index([importId])
+}
+
+model HoldingChange {
+  id            Int               @id @default(autoincrement())
+  accountId     Int
+  account       Account           @relation("HoldingAccount", fields: [accountId], references: [id])
+  cashAccountId Int
+  cashAccount   Account           @relation("CashAccount", fields: [cashAccountId], references: [id])
+  asset         String
+  assetClass    AssetClass
+  type          HoldingChangeType
+  date          DateTime          @db.Date
+  quantity      Decimal           @db.Decimal(24, 8)
+  price         Decimal           @db.Decimal(20, 0)
+  fee           Decimal           @default(0) @db.Decimal(20, 0)
+  tax           Decimal           @default(0) @db.Decimal(20, 0)
+  /// Savings only: annual rate in percent on open, actual interest received on settle.
+  annualRate    Decimal?          @db.Decimal(10, 4)
+  interest      Decimal?          @db.Decimal(20, 0)
+  /// Money moved on cashAccountId: buy = gross + fee, sell = gross - fee - tax + interest.
+  cashAmount    Decimal           @db.Decimal(20, 0)
+  note          String?
+  createdAt     DateTime          @default(now())
+
+  @@index([accountId, asset])
+  @@index([cashAccountId])
+}
+
+/// Price Source record: a snapshot taken from an adapter, or a manual entry (manual = true).
+model PriceRecord {
+  id         Int        @id @default(autoincrement())
+  asset      String
+  assetClass AssetClass
+  price      Decimal    @db.Decimal(20, 2)
+  source     String
+  manual     Boolean    @default(false)
+  /// When the source says the price was last updated.
+  asOf       DateTime
+  createdAt  DateTime   @default(now())
+
+  @@unique([asset, source, asOf])
+  @@index([asset, asOf])
+}
+
+/// Savings interest rate record (manual or agent-entered after confirmation), with source and date.
+model InterestRate {
+  id         Int      @id @default(autoincrement())
+  bank       String
+  termMonths Int
+  rate       Decimal  @db.Decimal(10, 4)
+  source     String
+  date       DateTime @db.Date
+  createdAt  DateTime @default(now())
+
+  @@index([termMonths, date])
+}
+
+/// Monthly spending limit per expense Category. limit null = limit removed for that month.
+model Budget {
+  id         Int      @id @default(autoincrement())
+  month      String   @db.VarChar(7)
+  categoryId Int
+  category   Category @relation(fields: [categoryId], references: [id])
+  limit      Decimal? @db.Decimal(20, 0)
+
+  @@unique([month, categoryId])
+}
+
+model AppSetting {
+  key   String @id
+  value String
+}
+
+/// Agent Conversation: provider-neutral message list. Not financial data; figures in it are never trusted as current.
+model AgentConversation {
+  id        Int            @id @default(autoincrement())
+  title     String?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @default(now())
+  messages  AgentMessage[]
+  turns     AgentTurnLog[]
+  suggestions AgentMemorySuggestion[]
+}
+
+model AgentMessage {
+  id             Int               @id @default(autoincrement())
+  conversationId Int
+  conversation   AgentConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String // user | assistant
+  content        String
+  /// complete | error (assistant placeholder after an LLM failure) | unverified (verification failed, content is the notice)
+  status         String            @default("complete")
+  model          String?
+  advice         Boolean           @default(false)
+  citations      Json?
+  numbers        Json?
+  error          String?
+  createdAt      DateTime          @default(now())
+
+  @@index([conversationId, id])
+}
+
+/// One row per agent turn, a local diagnostic log (GLOSSARY "Nhật ký lượt"): question, tools called (name, args, result size, ok; never the raw result),
+/// answer, number check outcome, model, tokens. Text is redacted and cut when written; old rows are deleted automatically.
+model AgentTurnLog {
+  id             Int                @id @default(autoincrement())
+  /// chat | digest (a Digest generation is logged as one turn, without a Conversation)
+  kind           String             @default("chat")
+  conversationId Int?
+  conversation   AgentConversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  question       String
+  toolCalls      Json
+  answer         String?
+  verification   Json
+  model          String?
+  outcome        String // answered | unverified | refused | error
+  error          String?
+  inputTokens    Int               @default(0)
+  outputTokens   Int               @default(0)
+  createdAt      DateTime          @default(now())
+
+  @@index([conversationId, id])
+  @@index([createdAt])
+}
+
+/// A memory the agent proposed; only the user's confirmation writes it into the investment profile.
+model AgentMemorySuggestion {
+  id             Int               @id @default(autoincrement())
+  conversationId Int
+  conversation   AgentConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  text           String
+  /// The user message (the question) of the turn that produced it.
+  messageId      Int?
+  /// The turn read user-entered text (e.g. transaction notes): shown as a label on the approval card, not a block.
+  usedExternal   Boolean           @default(false)
+  status         String            @default("pending") // pending | confirmed | dismissed
+  createdAt      DateTime          @default(now())
+}
+
+/// A fixed record of one finished week or month. Regenerating replaces the row of the same period.
+model Digest {
+  id              Int      @id @default(autoincrement())
+  kind            String // week | month
+  periodStart     String // YYYY-MM-DD (UTC); weeks run Monday to Sunday, months are calendar months
+  periodEnd       String
+  numbers         Json // computed by code from the Ledger at generation time
+  narrative       String?
+  narrativeStatus String // ok | unverified | refused | error
+  news            Json
+  model           String?
+  generatedAt     DateTime @default(now())
+
+  @@unique([kind, periodStart])
+}
+
+/// One row per LLM call that reported token usage; the daily token budget sums these by Vietnam day.
+model LlmUsage {
+  id           Int      @id @default(autoincrement())
+  day          String // YYYY-MM-DD, Vietnam time (UTC+7)
+  source       String // chat | digest | import
+  model        String?
+  inputTokens  Int
+  outputTokens Int
+  createdAt    DateTime @default(now())
+
+  @@index([day])
+}

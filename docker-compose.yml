@@ -1,0 +1,80 @@
+# Dev stack. Only web is published to the host; api, postgres and vnstock stay on the Docker network.
+# No authentication yet: add it before exposing anything beyond localhost.
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-finora}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-finora}
+      POSTGRES_DB: ${POSTGRES_DB:-finora}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-finora} -d ${POSTGRES_DB:-finora}"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    working_dir: /workspace
+    command: npm run start:dev -w @finora/api
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-finora}:${POSTGRES_PASSWORD:-finora}@postgres:5432/${POSTGRES_DB:-finora}
+      VNSTOCK_URL: http://vnstock:8000
+      PORT: "4000"
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      PRICE_GOLD_SOURCE: ${PRICE_GOLD_SOURCE:-}
+      PRICE_GOLD_URL: ${PRICE_GOLD_URL:-}
+      PRICE_FX_SOURCE: ${PRICE_FX_SOURCE:-}
+      PRICE_FX_URL: ${PRICE_FX_URL:-}
+      PRICE_HTTP_TIMEOUT_MS: ${PRICE_HTTP_TIMEOUT_MS:-}
+      PRICE_FRESH_MINUTES_GOLD: ${PRICE_FRESH_MINUTES_GOLD:-15}
+      PRICE_FRESH_MINUTES_FX: ${PRICE_FRESH_MINUTES_FX:-15}
+      PRICE_FRESH_MINUTES_STOCK: ${PRICE_FRESH_MINUTES_STOCK:-60}
+      PRICE_CACHE_SECONDS: ${PRICE_CACHE_SECONDS:-30}
+      LLM_AGENT_MODELS: ${LLM_AGENT_MODELS:-}
+      LLM_EXTRACT_MODEL: ${LLM_EXTRACT_MODEL:-}
+      LLM_JUDGE_MODEL: ${LLM_JUDGE_MODEL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_COMPATIBLE_BASE_URL: ${OPENAI_COMPATIBLE_BASE_URL:-}
+      OPENAI_COMPATIBLE_API_KEY: ${OPENAI_COMPATIBLE_API_KEY:-}
+      OPENAI_COMPATIBLE_TOOLS: ${OPENAI_COMPATIBLE_TOOLS:-}
+      OPENAI_COMPATIBLE_VISION: ${OPENAI_COMPATIBLE_VISION:-}
+    volumes:
+      - .:/workspace
+      - node_modules:/workspace/node_modules
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    working_dir: /workspace
+    command: sh -c "npm run build -w @finora/shared && npm run dev -w @finora/web"
+    environment:
+      API_URL: http://api:4000
+      WATCHPACK_POLLING: "true"
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    volumes:
+      - .:/workspace
+      - node_modules:/workspace/node_modules
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  node_modules:

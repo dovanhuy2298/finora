@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "outDir": "dist-eval", "rootDir": ".", "resolveJsonModule": true, "declaration": false, "sourceMap": false, "types": ["node"] },
+  "include": ["test/eval/run.ts", "test/guardrail-corpus.json"]
+}

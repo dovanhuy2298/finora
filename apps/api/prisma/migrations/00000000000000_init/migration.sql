@@ -1,0 +1,1 @@
+-- Baseline migration. Domain tables arrive with later tickets.
